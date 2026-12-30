@@ -7,6 +7,7 @@ use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
+use goodgirls_registry::dns::Dns;
 use goodgirls_registry::{atproto, auth, db, routes, state::AppState};
 
 async fn app() -> (axum::Router, db::Pool) {
@@ -15,6 +16,7 @@ async fn app() -> (axum::Router, db::Pool) {
     let state = AppState {
         pool: pool.clone(),
         atproto: atproto::Client::new().unwrap(),
+        dns: Dns::off(),
         admin_key_hash: auth::hash("test-admin-key"),
         base_domain: "goodgirls.onl".into(),
         decoy_path: "/gg".into(),

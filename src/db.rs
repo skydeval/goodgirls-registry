@@ -17,14 +17,14 @@ pub type Pool = SqlitePool;
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
 pub async fn connect(url: &str) -> Result<Pool, sqlx::Error> {
-    // WAL + NORMAL synchronous is the canonical "server sqlite" profile:
-    // concurrent readers, one writer at a time, fsync on checkpoint not on
-    // every commit. `busy_timeout` gives writers 5s to wait out contention
+    // WAL: concurrent readers, one writer at a time. FULL: every save is on
+    // disk before we act on it, which matters because `dns_records` has to
+    // outlive a power cut. `busy_timeout` gives writers 5s to wait out contention
     // instead of failing immediately with SQLITE_BUSY.
     let options = SqliteConnectOptions::from_str(url)?
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
-        .synchronous(SqliteSynchronous::Normal)
+        .synchronous(SqliteSynchronous::Full)
         .busy_timeout(Duration::from_secs(5))
         .foreign_keys(true);
 
@@ -132,6 +132,26 @@ pub async fn list_secrets(pool: &Pool) -> Result<Vec<SecretRow>, sqlx::Error> {
         .collect())
 }
 
+/// Is a name this one sits under (`luna` for `real.luna`) someone else's?
+async fn under_another(
+    conn: &mut sqlx::SqliteConnection,
+    subdomain: &str,
+    did: &str,
+) -> Result<bool, sqlx::Error> {
+    for parent in crate::dns::parents(subdomain) {
+        let other: Option<(i64,)> =
+            sqlx::query_as("SELECT 1 FROM handles WHERE subdomain = ?1 AND did <> ?2")
+                .bind(parent)
+                .bind(did)
+                .fetch_optional(&mut *conn)
+                .await?;
+        if other.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 // --- atomic writes -----------------------------------------------------------
 
 #[derive(Debug, PartialEq, Eq)]
@@ -160,6 +180,9 @@ pub async fn try_register(
             .await?
             .is_some()
         {
+            return Ok(RegisterOutcome::SubdomainTaken);
+        }
+        if under_another(&mut conn, subdomain, did).await? {
             return Ok(RegisterOutcome::SubdomainTaken);
         }
         if sqlx::query("SELECT 1 FROM handles WHERE did = ?1")
@@ -294,6 +317,9 @@ pub async fn try_rename(
             .await?
             .is_some()
         {
+            return Ok(RenameOutcome::SubdomainTaken);
+        }
+        if under_another(&mut conn, new_subdomain, did).await? {
             return Ok(RenameOutcome::SubdomainTaken);
         }
 
@@ -489,6 +515,25 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[tokio::test]
+    async fn names_under_someone_elses_are_refused() {
+        let pool = fresh().await;
+        for (name, did) in [("luna", "did:plc:a"), ("bob", "did:plc:b")] {
+            try_register(&pool, name, did, did).await.unwrap();
+        }
+        for name in ["real.luna", "the.real.luna"] {
+            let out = try_register(&pool, name, "did:plc:c", "h").await.unwrap();
+            assert_eq!(out, RegisterOutcome::SubdomainTaken);
+            let out = try_rename(&pool, "did:plc:b", name).await.unwrap();
+            assert_eq!(out, RenameOutcome::SubdomainTaken);
+        }
+        // Only the ending counts, and the owner may build on their own name.
+        let out = try_register(&pool, "luna.moth", "did:plc:c", "h").await;
+        assert_eq!(out.unwrap(), RegisterOutcome::Registered);
+        let out = try_rename(&pool, "did:plc:a", "real.luna").await.unwrap();
+        assert!(matches!(out, RenameOutcome::Renamed { .. }));
     }
 
     #[tokio::test]

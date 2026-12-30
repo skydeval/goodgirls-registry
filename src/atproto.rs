@@ -24,15 +24,24 @@ const USER_AGENT: &str = concat!("goodgirls-registry/", env!("CARGO_PKG_VERSION"
 #[derive(Clone)]
 pub struct Client {
     http: reqwest::Client,
+    url: String,
 }
 
 impl Client {
     pub fn new() -> Result<Self, reqwest::Error> {
+        Self::with_url(RESOLVE_URL)
+    }
+
+    /// Resolve against another address. Used by tests.
+    pub fn with_url(url: &str) -> Result<Self, reqwest::Error> {
         let http = reqwest::Client::builder()
             .timeout(TIMEOUT)
             .user_agent(USER_AGENT)
             .build()?;
-        Ok(Self { http })
+        Ok(Self {
+            http,
+            url: url.to_string(),
+        })
     }
 
     /// Resolve a Bluesky handle to its DID. The input is normalized first
@@ -43,7 +52,7 @@ impl Client {
 
         let response = self
             .http
-            .get(RESOLVE_URL)
+            .get(&self.url)
             .query(&[("handle", handle.as_str())])
             .send()
             .await

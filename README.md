@@ -14,6 +14,7 @@ this is the rust port. it runs on a single VPS, serves a single domain, and does
 
 - users claim a `{name}.goodgirls.onl` handle for their bluesky account
 - the service resolves `/.well-known/atproto-did` so the AT protocol can verify the handle
+- names can have dots in them, like `one.of.the.goodgirls.onl`. those are verified by a DNS record, which the service adds and removes itself
 - users get a **goodgirls key** at registration — the only credential, returned once, never stored in plaintext
 - one handle per DID. manage (rename) and delete are available to anyone with their key
 - a single operator admin console, accessed through the same key field as regular users
@@ -26,9 +27,9 @@ the original worker had real bugs and architectural gaps. the port fixes them:
 - **unlimited handle accumulation** — the worker let a single DID claim unlimited subdomains. the port enforces one handle per DID.
 - **premature secret deletion** — the worker deleted the secret key when deleting a single subdomain, orphaning other handles for the same DID. the port's one-handle-per-DID model eliminates this class of bug entirely.
 - **race conditions on registration** — workers KV has no transactions. the port uses sqlite with `BEGIN IMMEDIATE` transactions.
-- **zero input validation** — the worker accepted any string as a subdomain. the port validates length (3–49 chars), character set, reserved words, and blocked keywords.
+- **zero input validation** — the worker accepted any string as a subdomain. the port validates length (3–49 chars), character set, hyphens and dots, reserved words, and blocked keywords.
 - **no logging** — the worker had none. the port logs every action with structured fields via `tracing`.
-- **no tests** — the worker had zero. the port has 72 (58 unit + 14 integration).
+- **no tests** — the worker had zero. the port has 93 (60 unit + 33 integration).
 
 the full list of 22 design decisions and their rationale is in [DESIGN.md](DESIGN.md).
 
@@ -51,7 +52,8 @@ goodgirls-registry/
 ├── .env.example
 ├── goodgirls-registry.service  # systemd unit
 ├── migrations/
-│   └── 0001_init.sql
+│   ├── 0001_init.sql
+│   └── 0002_dns_records.sql
 ├── src/
 │   ├── main.rs               # config, db pool, server startup
 │   ├── lib.rs                 # module exports for tests
@@ -63,6 +65,7 @@ goodgirls-registry/
 │   │   └── manage.rs          # key-first manage flow + admin
 │   ├── service.rs             # business logic
 │   ├── db.rs                  # sqlite queries
+│   ├── dns.rs                 # DNS records for names with dots
 │   ├── atproto.rs             # bluesky handle resolution
 │   ├── validate.rs            # subdomain rules
 │   ├── auth.rs                # SHA-256, key generation, sessions
@@ -74,6 +77,7 @@ goodgirls-registry/
 ├── reference/
 │   └── goodgirls-worker.js    # the original worker
 └── tests/
+    ├── dns.rs
     └── integration.rs
 ```
 
@@ -151,6 +155,15 @@ sudo systemctl start goodgirls-registry
 - A record: `goodgirls.onl` → your server IP (proxied)
 - CNAME: `*.goodgirls.onl` → `goodgirls.onl` (proxied)
 - SSL: full (strict) with origin cert on caddy
+
+### names with dots (optional)
+
+cloudflare's free certificate covers one level, so `one.of.the.goodgirls.onl` can't be verified over https. it needs a TXT record instead. give the service a cloudflare API token and it looks after those records:
+
+- make a token with **DNS edit** and **zone read** on this one domain
+- put `CLOUDFLARE_API_TOKEN=...` in `/opt/goodgirls-registry/cloudflare.env`, owned by root with mode 600
+
+the service only removes records it made. anything added by hand stays as it is, and names that already have a record can't be claimed. without a token, names with dots are switched off and everything else works the same.
 
 ### backups
 

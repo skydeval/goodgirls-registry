@@ -37,11 +37,13 @@ pub enum Code {
     SubdomainTooLong,
     SubdomainInvalidChars,
     SubdomainHyphenRules,
+    SubdomainDotRules,
     SubdomainReserved,
     SubdomainBlocked,
 
     // -- conflict / state --
     SubdomainTaken,
+    SubdomainReleasing,
     DidHasHandle,
     DidHasSecret,
     HandleNotFound,
@@ -57,6 +59,10 @@ pub enum Code {
     HandleResolveFailed,
     BlueskyUnavailable,
     BlueskyTimeout,
+
+    // -- dns, for names with dots --
+    DottedUnavailable,
+    DnsBusy,
 
     // -- generic --
     NotFound,
@@ -83,10 +89,14 @@ impl Code {
             Code::SubdomainTooLong => "subdomain_too_long",
             Code::SubdomainInvalidChars => "subdomain_invalid_chars",
             Code::SubdomainHyphenRules => "subdomain_hyphen_rules",
+            Code::SubdomainDotRules => "subdomain_dot_rules",
             Code::SubdomainReserved => "subdomain_reserved",
             Code::SubdomainBlocked => "subdomain_blocked",
 
             Code::SubdomainTaken => "subdomain_taken",
+            Code::SubdomainReleasing => "subdomain_releasing",
+            Code::DottedUnavailable => "dotted_unavailable",
+            Code::DnsBusy => "dns_busy",
             Code::DidHasHandle => "did_has_handle",
             Code::DidHasSecret => "did_has_secret",
             Code::HandleNotFound => "handle_not_found",
@@ -126,6 +136,8 @@ impl Code {
             | Code::SubdomainTooLong
             | Code::SubdomainInvalidChars
             | Code::SubdomainHyphenRules
+            | Code::SubdomainDotRules
+            | Code::DottedUnavailable
             | Code::SubdomainReserved
             | Code::SubdomainBlocked
             | Code::HandleResolveFailed => StatusCode::BAD_REQUEST,
@@ -136,7 +148,9 @@ impl Code {
 
             Code::DidHasHandle | Code::DidHasSecret => StatusCode::FORBIDDEN,
 
-            Code::SubdomainTaken => StatusCode::CONFLICT,
+            Code::SubdomainTaken | Code::SubdomainReleasing => StatusCode::CONFLICT,
+
+            Code::DnsBusy => StatusCode::SERVICE_UNAVAILABLE,
 
             Code::HandleNotFound | Code::DidNotFound | Code::NotFound => StatusCode::NOT_FOUND,
 
@@ -167,15 +181,25 @@ impl Code {
             Code::SubdomainTooShort => "subdomain must be at least 3 characters",
             Code::SubdomainTooLong => "subdomain must be at most 49 characters",
             Code::SubdomainInvalidChars => {
-                "subdomain may only contain lowercase letters, digits, and hyphens"
+                "subdomain may only contain lowercase letters, digits, hyphens, and dots"
             }
             Code::SubdomainHyphenRules => {
                 "subdomain may not start or end with a hyphen, or contain consecutive hyphens"
+            }
+            Code::SubdomainDotRules => {
+                "dots go between parts: not at the start or end, and not two in a row"
             }
             Code::SubdomainReserved => "that subdomain is reserved",
             Code::SubdomainBlocked => "that subdomain is not allowed",
 
             Code::SubdomainTaken => "that handle is already claimed",
+            Code::SubdomainReleasing => {
+                "that handle was only just let go. try again in a few minutes"
+            }
+            Code::DottedUnavailable => {
+                "handles with dots are not available right now. try one without"
+            }
+            Code::DnsBusy => "we can't check that name right now. try again in a few minutes",
             Code::DidHasHandle => {
                 "this bluesky account already has a goodgirls handle — use the manage page"
             }
@@ -380,9 +404,13 @@ mod tests {
             Code::SubdomainTooLong,
             Code::SubdomainInvalidChars,
             Code::SubdomainHyphenRules,
+            Code::SubdomainDotRules,
             Code::SubdomainReserved,
             Code::SubdomainBlocked,
             Code::SubdomainTaken,
+            Code::SubdomainReleasing,
+            Code::DottedUnavailable,
+            Code::DnsBusy,
             Code::DidHasHandle,
             Code::DidHasSecret,
             Code::HandleNotFound,

@@ -78,7 +78,7 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
     <input id="subdomain" name="subdomain" type="text" placeholder="alice" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="subdomain-suffix subdomain-hint subdomain-error"/>
     <span class="suffix" id="subdomain-suffix">.goodgirls.onl</span>
   </div>
-  <span id="subdomain-hint" class="field-hint">the part before .goodgirls.onl</span>
+  <span id="subdomain-hint" class="field-hint">the part before .goodgirls.onl. dots are fine too, like one.of.the</span>
   <span id="subdomain-error" class="field-error" role="alert"></span>
 
   <button type="submit" id="submitBtn">claim handle</button>
@@ -90,6 +90,7 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
 <a class="manage-btn" href="/manage">manage an existing handle</a>
 
 <div id="result" role="status" aria-live="polite" aria-atomic="true"></div>
+<p id="dns-note" class="subtext" role="status" aria-live="polite"></p>
 
 </main>
 
@@ -102,6 +103,7 @@ const subdomainRow = document.getElementById("subdomain-row");
 const handleError = document.getElementById("handle-error");
 const subdomainError = document.getElementById("subdomain-error");
 const submitBtn = document.getElementById("submitBtn");
+const dnsNote = document.getElementById("dns-note");
 
 function esc(str){
   return String(str||"").replace(/[&<>"']/g, c => ({
@@ -148,8 +150,27 @@ async function copyToClipboard(text, btn, label){
   }
 }
 
+// A handle with dots needs a dns record, which turns up moments later.
+let dnsWatch = 0;
+async function watchDns(sub, say, readyMsg){
+  const mine = ++dnsWatch;
+  for(let i = 0; i < 40; i++){
+    await new Promise(done => setTimeout(done, 3000));
+    if(mine !== dnsWatch) return;
+    try {
+      const res = await fetch("/dns-status?subdomain=" + encodeURIComponent(sub));
+      const data = await res.json();
+      if(mine !== dnsWatch) return;
+      if(data.ready){ say(readyMsg); return; }
+    } catch(_) {}
+  }
+  say("the dns record is taking longer than usual. your handle is saved, so try the bluesky steps again later.");
+}
+
 f.addEventListener("submit", async e => {
   e.preventDefault();
+  dnsWatch++;
+  dnsNote.textContent = "";
   r.textContent = "";
   r.innerHTML = "";
   resetErrors();
@@ -210,11 +231,18 @@ f.addEventListener("submit", async e => {
           + "<li><span class=\"hl\">in bluesky, go to settings → account → @handle</span></li>"
           + "<li><span class=\"hl\">click \"I have my own domain\" at the bottom</span></li>"
           + "<li><span class=\"hl\">in the box at the top, type </span><code>" + esc(handleDisplay) + "</code></li>"
-          + "<li><span class=\"hl\">click \"no dns panel\" tab at the top</span></li>"
-          + "<li><span class=\"hl\">click \"verify text file\"</span></li>"
+          + (data.dns
+            ? "<li><span class=\"hl\">stay on the \"dns panel\" tab. we add that record for you</span></li>"
+              + "<li><span class=\"hl\">click \"verify dns record\"</span></li>"
+            : "<li><span class=\"hl\">click \"no dns panel\" tab at the top</span></li>"
+              + "<li><span class=\"hl\">click \"verify text file\"</span></li>")
           + "<li><span class=\"hl\">once it shows as verified, click \"update handle\"</span></li>"
           + "</ol></section>";
         r.innerHTML = html;
+        if(data.dns){
+          dnsNote.textContent = "adding the dns record for your handle...";
+          watchDns(sub, msg => { dnsNote.textContent = msg; }, "the dns record is ready. you can set your handle in bluesky now.");
+        }
 
         const copyHandleBtn = document.getElementById("copy-handle");
         const copyKeyBtn = document.getElementById("copy-key");

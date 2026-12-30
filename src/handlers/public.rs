@@ -2,7 +2,7 @@
 
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use serde::Deserialize;
@@ -44,10 +44,12 @@ pub async fn register(
 
     if is_admin_token(&headers, &state.admin_key_hash) {
         let result =
-            service::admin_register(&state.pool, &state.atproto, &subdomain, &handle).await?;
+            service::admin_register(&state.pool, &state.atproto, &state.dns, &subdomain, &handle)
+                .await?;
         Ok(success(Code::AdminRegistered, result).into_response())
     } else {
-        let result = service::register(&state.pool, &state.atproto, &subdomain, &handle).await?;
+        let result =
+            service::register(&state.pool, &state.atproto, &state.dns, &subdomain, &handle).await?;
         Ok(success(Code::Registered, result).into_response())
     }
 }
@@ -64,6 +66,25 @@ fn is_admin_token(headers: &HeaderMap, admin_key_hash: &str) -> bool {
         None => return false,
     };
     auth::hashes_equal(&auth::hash(raw), admin_key_hash)
+}
+
+// --- dns status -------------------------------------------------------------
+
+#[derive(Deserialize)]
+pub struct DnsStatusQuery {
+    #[serde(default)]
+    subdomain: String,
+}
+
+/// `GET /dns-status?subdomain=one.of.the`: is that handle's DNS record in
+/// place? The record is public, so this says nothing DNS doesn't.
+pub async fn dns_status(
+    State(state): State<AppState>,
+    Query(q): Query<DnsStatusQuery>,
+) -> ApiResult<Response> {
+    let ready = state.dns.is_ready(&q.subdomain).await?;
+    let headers = [(header::CACHE_CONTROL, "no-store")];
+    Ok((headers, Json(serde_json::json!({ "ready": ready }))).into_response())
 }
 
 // --- well-known -------------------------------------------------------------

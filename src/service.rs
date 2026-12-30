@@ -10,6 +10,7 @@ use serde::Serialize;
 use crate::atproto;
 use crate::auth;
 use crate::db::{self, Pool};
+use crate::dns::{self, Dns, Refusal};
 use crate::error::{ApiError, ApiResult, Code};
 use crate::validate;
 
@@ -52,6 +53,8 @@ pub struct RegisterResult {
     pub handle: String,
     pub did: String,
     pub goodgirls_key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dns: Option<&'static str>,
 }
 
 #[derive(Debug, Serialize)]
@@ -59,6 +62,8 @@ pub struct AdminRegisterResult {
     pub handle: String,
     pub did: String,
     pub goodgirls_key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dns: Option<&'static str>,
 }
 
 #[derive(Debug)]
@@ -82,6 +87,8 @@ pub struct RenameResult {
     pub old_handle: String,
     pub new_handle: String,
     pub no_change: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dns: Option<&'static str>,
 }
 
 #[derive(Debug, Serialize)]
@@ -127,16 +134,35 @@ pub struct ExportedSecret {
     pub created_at: String,
 }
 
+// --- dns ---------------------------------------------------------------------
+
+/// Handles with dots need a DNS record, which arrives a little after the
+/// reply. The page asks `/dns-status` until it is there.
+fn dns_note(subdomain: &str) -> Option<&'static str> {
+    dns::is_dotted(subdomain).then_some("pending")
+}
+
+fn refused(why: Refusal) -> ApiError {
+    ApiError::new(match why {
+        Refusal::InUse => Code::SubdomainTaken,
+        Refusal::BeingReleased => Code::SubdomainReleasing,
+        Refusal::NoDotted => Code::DottedUnavailable,
+        Refusal::Busy => Code::DnsBusy,
+    })
+}
+
 // --- public flows ------------------------------------------------------------
 
 pub async fn register(
     pool: &Pool,
     atproto: &atproto::Client,
+    dns: &Dns,
     subdomain: &str,
     handle: &str,
 ) -> ApiResult<RegisterResult> {
     validate::subdomain(subdomain)?;
     let did = atproto.resolve_handle(handle).await?;
+    dns.check(subdomain, &did).await?.map_err(refused)?;
 
     let key = auth::generate_key();
     let secret_hash = auth::hash(&key);
@@ -144,10 +170,13 @@ pub async fn register(
     match db::try_register(pool, subdomain, &did, &secret_hash).await? {
         db::RegisterOutcome::Registered => {
             tracing::info!(subdomain, did, "registered");
+            // The key exists only in this reply, so nothing may delay it.
+            dns.nudge();
             Ok(RegisterResult {
                 handle: format!("{subdomain}.goodgirls.onl"),
                 did,
                 goodgirls_key: key,
+                dns: dns_note(subdomain),
             })
         }
         db::RegisterOutcome::SubdomainTaken => Err(ApiError::new(Code::SubdomainTaken)),
@@ -162,6 +191,7 @@ pub async fn register(
 pub async fn admin_register(
     pool: &Pool,
     atproto: &atproto::Client,
+    dns: &Dns,
     subdomain: &str,
     handle: &str,
 ) -> ApiResult<AdminRegisterResult> {
@@ -172,6 +202,17 @@ pub async fn admin_register(
         .resolve_handle(handle)
         .await
         .map_err(|e| e.with_detail(format!("admin_register: resolve_handle({handle:?})")))?;
+
+    // The operator may hand out a single-level name that has a record made by
+    // hand: nothing here touches that record.
+    match dns.check(subdomain, &did).await? {
+        Err(Refusal::InUse) if !dns::is_dotted(subdomain) => {}
+        Err(why) => {
+            let detail = format!("admin_register: dns check on {subdomain:?}: {why:?}");
+            return Err(refused(why).with_detail(detail));
+        }
+        Ok(()) => {}
+    }
 
     let key = auth::generate_key();
     let secret_hash = auth::hash(&key);
@@ -186,10 +227,12 @@ pub async fn admin_register(
         })? {
         db::AdminRegisterOutcome::Registered => {
             tracing::info!(subdomain, did, "admin_registered");
+            dns.nudge();
             Ok(AdminRegisterResult {
                 handle: format!("{subdomain}.goodgirls.onl"),
                 did,
                 goodgirls_key: key,
+                dns: dns_note(subdomain),
             })
         }
         db::AdminRegisterOutcome::SubdomainTaken => {
@@ -255,7 +298,12 @@ pub async fn manage_login(
     Err(camouflage_error())
 }
 
-pub async fn rename(pool: &Pool, raw_key: &str, new_subdomain: &str) -> ApiResult<RenameResult> {
+pub async fn rename(
+    pool: &Pool,
+    dns: &Dns,
+    raw_key: &str,
+    new_subdomain: &str,
+) -> ApiResult<RenameResult> {
     validate::subdomain(new_subdomain)?;
 
     let hash = auth::hash(raw_key);
@@ -263,14 +311,20 @@ pub async fn rename(pool: &Pool, raw_key: &str, new_subdomain: &str) -> ApiResul
         return Err(camouflage_error());
     };
 
+    if db::find_subdomain_by_did(pool, &did).await?.as_deref() != Some(new_subdomain) {
+        dns.check(new_subdomain, &did).await?.map_err(refused)?;
+    }
+
     match db::try_rename(pool, &did, new_subdomain).await? {
         db::RenameOutcome::Renamed { old_subdomain } => {
             tracing::info!(did, old_subdomain, new_subdomain, "renamed");
+            dns.nudge();
             Ok(RenameResult {
                 did,
                 old_handle: format!("{old_subdomain}.goodgirls.onl"),
                 new_handle: format!("{new_subdomain}.goodgirls.onl"),
                 no_change: false,
+                dns: dns_note(new_subdomain),
             })
         }
         db::RenameOutcome::NoChange => {
@@ -280,6 +334,7 @@ pub async fn rename(pool: &Pool, raw_key: &str, new_subdomain: &str) -> ApiResul
                 old_handle: same.clone(),
                 new_handle: same,
                 no_change: true,
+                dns: None,
             })
         }
         db::RenameOutcome::SubdomainTaken => Err(ApiError::new(Code::SubdomainTaken)),
@@ -481,20 +536,22 @@ mod tests {
             .await
             .unwrap();
 
-        let r = rename(&pool, key, "alicia").await.unwrap();
+        let r = rename(&pool, &Dns::off(), key, "alicia").await.unwrap();
         assert_eq!(r.old_handle, "alice.goodgirls.onl");
         assert_eq!(r.new_handle, "alicia.goodgirls.onl");
         assert!(!r.no_change);
 
         // bad subdomain → validation error, not a db hit
-        let err = rename(&pool, key, "ab").await.unwrap_err();
+        let err = rename(&pool, &Dns::off(), key, "ab").await.unwrap_err();
         assert_eq!(err.code, Code::SubdomainTooShort);
     }
 
     #[tokio::test]
     async fn rename_with_unknown_key_camouflages() {
         let pool = fresh().await;
-        let err = rename(&pool, "ghost-key", "anything").await.unwrap_err();
+        let err = rename(&pool, &Dns::off(), "ghost-key", "anything")
+            .await
+            .unwrap_err();
         assert_eq!(err.code, Code::WrongKey);
     }
 

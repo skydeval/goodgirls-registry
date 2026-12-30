@@ -175,7 +175,7 @@ Each improvement traces back to a specific finding from the adversarial review (
 
 **Before:** No validation. Any string accepted as a subdomain.
 
-**After:** Lowercase ASCII alphanumeric plus hyphens. No leading/trailing/consecutive hyphens. Minimum 3 characters, maximum 49 characters (63 minus `.goodgirls.onl` = 14 characters). Reserved word list: `admin`, `root`, `administrator`, `moderator`, `support`, `abuse`, `postmaster`, `webmaster`, `localhost`, `goodgirls`. Blocked keyword list for slurs — subdomains containing any blocked substring are rejected. The blocked list is a hardcoded constant in the binary. If a term slips through, the admin can wipe the handle immediately; adding the term to the list requires a recompile.
+**After:** Lowercase ASCII alphanumeric plus hyphens. No leading/trailing/consecutive hyphens. (Since 1.0.0 a name can also be several parts joined by dots, see 6.17; the hyphen and reserved-word rules then apply to each part and the length to the whole name.) Minimum 3 characters, maximum 49 characters (63 minus `.goodgirls.onl` = 14 characters). Reserved word list: `admin`, `root`, `administrator`, `moderator`, `support`, `abuse`, `postmaster`, `webmaster`, `localhost`, `goodgirls`. Blocked keyword list for slurs — subdomains containing any blocked substring are rejected. The blocked list is a hardcoded constant in the binary. If a term slips through, the admin can wipe the handle immediately; adding the term to the list requires a recompile.
 
 ### 6.2 one handle per DID (pass 2, finding 2; refined in pass 5)
 
@@ -266,6 +266,18 @@ Each improvement traces back to a specific finding from the adversarial review (
 **Before:** Manual `const VERSION = "0.95"` duplicated in two places.
 
 **After:** `env!("CARGO_PKG_VERSION")` as single source of truth. Injected into the admin console template.
+
+### 6.17 names with dots (added in 1.0.0)
+
+**Before:** One level only. `one.of.the.goodgirls.onl` could be registered in the original worker but never verified, because cloudflare's free certificate covers a single level.
+
+**After:** A name can be several parts joined by dots. Each dotted handle gets a TXT record at `_atproto.{name}`, which bluesky accepts instead of the https file. `src/dns.rs` owns this: the `handles` table says what should exist, `dns_records` says what the service made, and one background worker closes the gap and retries. Handlers only change handles.
+
+- The reply with the key never waits for DNS. The page asks `/dns-status` until the record is there.
+- A record is only removed by its id, and only if a look just before shows exactly what the service wrote. Records added by hand are never changed, and names that have one can't be claimed.
+- A released name can't be claimed by someone else until its old record is gone.
+- Nobody can claim a name under someone else's: `real.luna` is refused while another account holds `luna`.
+- At most 100 dotted handles, so sign-ups can't fill the zone.
 
 ---
 

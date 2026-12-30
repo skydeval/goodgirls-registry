@@ -8,6 +8,8 @@ User=goodgirls
 Group=goodgirls
 WorkingDirectory=/opt/goodgirls-registry
 EnvironmentFile=/opt/goodgirls-registry/.env
+# Optional. Holds CLOUDFLARE_API_TOKEN, owned by root with mode 600.
+EnvironmentFile=-/opt/goodgirls-registry/cloudflare.env
 ExecStart=/opt/goodgirls-registry/goodgirls-registry
 Restart=on-failure
 RestartSec=5

@@ -33,7 +33,7 @@ pub fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 }
 
 /// Return the subdomain portion of a `Host` header, or `None` for apex.
-/// Strips the port suffix and only accepts a single-label subdomain.
+/// Strips the port suffix. The subdomain may have dots in it.
 pub fn host_subdomain<'a>(host: &'a str, base_domain: &str) -> Option<&'a str> {
     let host = host.split(':').next().unwrap_or(host);
     if host == base_domain {
@@ -47,7 +47,7 @@ pub fn host_subdomain<'a>(host: &'a str, base_domain: &str) -> Option<&'a str> {
     if rest != format!(".{base_domain}") {
         return None;
     }
-    if sub.is_empty() || sub.contains('.') {
+    if sub.is_empty() {
         return None;
     }
     Some(sub)
@@ -120,9 +120,12 @@ mod tests {
     }
 
     #[test]
-    fn host_subdomain_rejects_apex_and_multilabel() {
+    fn host_subdomain_dotted_and_apex() {
         assert_eq!(host_subdomain("goodgirls.onl", "goodgirls.onl"), None);
-        assert_eq!(host_subdomain("a.b.goodgirls.onl", "goodgirls.onl"), None);
+        assert_eq!(
+            host_subdomain("a.b.goodgirls.onl", "goodgirls.onl"),
+            Some("a.b")
+        );
         assert_eq!(host_subdomain("notgoodgirls.onl", "goodgirls.onl"), None);
         assert_eq!(host_subdomain("", "goodgirls.onl"), None);
     }

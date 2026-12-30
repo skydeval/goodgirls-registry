@@ -73,7 +73,7 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
     <form id="renameForm" aria-label="rename your handle" novalidate>
       <label for="newSub">rename to</label>
       <input id="newSub" name="newSub" type="text" placeholder="newname" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="newSub-hint newSub-error"/>
-      <span id="newSub-hint" class="field-hint">.goodgirls.onl will be appended</span>
+      <span id="newSub-hint" class="field-hint">.goodgirls.onl will be appended. dots are fine too, like one.of.the</span>
       <span id="newSub-error" class="field-error" role="alert"></span>
       <button id="renameBtn" type="submit">rename this handle</button>
     </form>
@@ -130,6 +130,23 @@ function setErr(input, errEl, msg){
   input.setAttribute("aria-invalid", "true");
   errEl.textContent = msg;
   errEl.setAttribute("data-show", "true");
+}
+
+// A handle with dots needs a dns record, which turns up moments later.
+let dnsWatch = 0;
+async function watchDns(sub, say, readyMsg){
+  const mine = ++dnsWatch;
+  for(let i = 0; i < 40; i++){
+    await new Promise(done => setTimeout(done, 3000));
+    if(mine !== dnsWatch) return;
+    try {
+      const res = await fetch("/dns-status?subdomain=" + encodeURIComponent(sub));
+      const data = await res.json();
+      if(mine !== dnsWatch) return;
+      if(data.ready){ say(readyMsg); return; }
+    } catch(_) {}
+  }
+  say("the dns record is taking longer than usual. your handle is saved, so try the bluesky steps again later.");
 }
 
 keyInput.addEventListener("input", () => clearErr(keyInput, keyError));
@@ -205,6 +222,7 @@ renameForm.addEventListener("submit", async e => {
   if(!activeKey) return;
   clearErr(newSub, newSubError);
   const sub = newSub.value.trim().toLowerCase();
+  dnsWatch++;
   if(!sub){
     setErr(newSub, newSubError, "please enter the new subdomain.");
     setStatus("name the shape you'd like to wear.", "error");
@@ -229,7 +247,11 @@ renameForm.addEventListener("submit", async e => {
       setStatus(wasNoop
         ? "no change — the thread is already named that."
         : "renamed: " + data.old_handle + " → " + data.new_handle + ". the old name is released."
+          + (data.dns ? " adding its dns record..." : "")
       );
+      if(data.dns){
+        watchDns(sub, setStatus, "the dns record for " + data.new_handle + " is ready. in bluesky, use the \"dns panel\" tab and \"verify dns record\".");
+      }
       newSub.value = "";
     } else {
       setErr(newSub, newSubError, data.error || "rename failed.");
@@ -249,6 +271,7 @@ deleteForm.addEventListener("submit", async e => {
   if(!activeKey) return;
   clearErr(confirmInput, confirmError);
   const confirmText = confirmInput.value.trim();
+  dnsWatch++;
   if(confirmText !== "DELETE"){
     setErr(confirmInput, confirmError, "type DELETE exactly (all capitals) to confirm.");
     setStatus("type DELETE exactly to proceed.", "error");

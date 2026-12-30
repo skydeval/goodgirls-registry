@@ -1,6 +1,7 @@
 pub mod atproto;
 pub mod auth;
 pub mod db;
+pub mod dns;
 pub mod error;
 pub mod handlers;
 pub mod routes;

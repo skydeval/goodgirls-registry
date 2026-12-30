@@ -2,6 +2,7 @@ use std::net::SocketAddr;
 
 use tracing_subscriber::EnvFilter;
 
+use goodgirls_registry::dns::{self, Dns};
 use goodgirls_registry::{atproto, db, routes, state::AppState};
 
 #[tokio::main]
@@ -37,9 +38,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let atproto = atproto::Client::new()?;
 
+    let dns = match std::env::var("CLOUDFLARE_API_TOKEN") {
+        Ok(token) if !token.trim().is_empty() => Dns::new(
+            pool.clone(),
+            &base_domain,
+            token.trim(),
+            dns::CLOUDFLARE_API,
+            dns::Pace::default(),
+        )?,
+        _ => {
+            tracing::info!("no CLOUDFLARE_API_TOKEN: handles with dots are switched off");
+            Dns::off()
+        }
+    };
+    tokio::spawn(dns.clone().run_forever());
+
     let state = AppState {
         pool,
         atproto,
+        dns,
         admin_key_hash,
         base_domain,
         decoy_path,

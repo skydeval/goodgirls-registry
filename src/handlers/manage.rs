@@ -81,7 +81,7 @@ pub async fn manage_post(
             if new_sub.is_empty() {
                 return Err(ApiError::new(Code::MissingFields));
             }
-            let result = service::rename(&state.pool, key, &new_sub).await?;
+            let result = service::rename(&state.pool, &state.dns, key, &new_sub).await?;
             Ok(success(Code::Renamed, result).into_response())
         }
         Some(other) => {
@@ -141,6 +141,7 @@ pub async fn delete_post(State(state): State<AppState>, body: Bytes) -> ApiResul
     let key = req.key.trim();
     let confirm = req.confirm.trim();
     let result = service::delete(&state.pool, key, confirm).await?;
+    state.dns.nudge();
     Ok(success(Code::Deleted, result).into_response())
 }
 
@@ -187,6 +188,7 @@ pub async fn admin_wipe(
         return Err(ApiError::new(Code::MissingFields));
     }
     let result = service::admin_wipe(&state.pool, did).await?;
+    state.dns.nudge();
     Ok(success(Code::Wiped, result).into_response())
 }
 

@@ -5,11 +5,14 @@
 
 use crate::atproto;
 use crate::db;
+use crate::dns::Dns;
 
 #[derive(Clone)]
 pub struct AppState {
     pub pool: db::Pool,
     pub atproto: atproto::Client,
+    /// Keeps DNS records for handles with dots in them.
+    pub dns: Dns,
     /// SHA-256 hex of the operator's chosen admin key. Compared against the
     /// hash of submitted keys; the cleartext admin key never lives in the
     /// process.

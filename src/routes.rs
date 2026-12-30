@@ -23,6 +23,7 @@ pub fn build(state: AppState) -> Router {
         // public api
         .route("/register", post(public::register))
         .route("/delete", post(manage::delete_post))
+        .route("/dns-status", get(public::dns_status))
         .route("/.well-known/atproto-did", get(public::well_known))
         // admin api
         .route("/api/admin/list", post(manage::admin_list))
