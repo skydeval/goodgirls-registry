@@ -1,0 +1,21 @@
+[Unit]
+Description=goodgirls.onl handle registry
+After=network.target
+
+[Service]
+Type=simple
+User=goodgirls
+Group=goodgirls
+WorkingDirectory=/opt/goodgirls-registry
+EnvironmentFile=/opt/goodgirls-registry/.env
+ExecStart=/opt/goodgirls-registry/goodgirls-registry
+Restart=on-failure
+RestartSec=5
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/goodgirls-registry/data
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

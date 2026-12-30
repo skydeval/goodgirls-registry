@@ -4,9 +4,9 @@ a handle provider for bluesky. claim a `yourname.goodgirls.onl` handle, use it o
 
 ## the story
 
-goodgirls.onl was the first thing i ever built. october 2025, about 10 hours of work, no IDE, no CLI experience, no version control. just a cloudflare worker, workers KV, and a lot of copy-pasting until it compiled. it worked. people used it. handles resolved. that was enough.
+goodgirls.onl was the first thing i ever built. october 2025, about 10 hours of work, no IDE, no CLI experience, no version control. just a cloudflare worker, workers KV, and a lot of copy-pasting until it compiled ([the original is still here](reference/goodgirls-worker.js)). it worked. people used it. handles resolved. that was enough.
 
-six months later — april 2026 — i ported it to rust in about 8 hours as part of the [navigators guild apprentice program](https://github.com/Navigators-Guild/apprentice-onboarding) apprentice program. same problem, harder language, better result, less time. the design doc that precedes this code has five rounds of adversarial review and 53 findings. every decision traces to a specific weakness in the original worker.
+six months later — april 2026 — i ported it to rust in about 8 hours as part of the [navigators guild apprentice program](https://github.com/Navigators-Guild/apprentice-onboarding). same problem, harder language, better result, less time. the design doc that precedes this code has five rounds of adversarial review and 53 findings. every decision traces to a specific weakness in the original worker.
 
 this is the rust port. it runs on a single VPS, serves a single domain, and does one thing well.
 
@@ -38,7 +38,7 @@ the full list of 22 design decisions and their rationale is in [DESIGN.md](DESIG
 rust / axum / sqlite / caddy / cloudflare
 ```
 
-single binary, no runtime dependencies. caddy handles TLS and reverse proxying. cloudflare handles DNS and edge protection. the binary serves HTML pages via askama templates and a JSON API for registration, management, and admin operations.
+single binary, no runtime dependencies. caddy handles TLS and reverse proxying. cloudflare handles DNS and edge protection. the binary serves HTML pages built into it and a JSON API for registration, management, and admin operations.
 
 the admin console is not at a separate URL. the manage page's key field serves as a unified door — a user key opens handle management, the admin key opens the admin console. there is no discoverable admin path. a configurable decoy endpoint exists as a honeypot that returns random mystical messages and leads nowhere.
 
@@ -49,6 +49,7 @@ goodgirls-registry/
 ├── Cargo.toml
 ├── DESIGN.md
 ├── .env.example
+├── goodgirls-registry.service  # systemd unit
 ├── migrations/
 │   └── 0001_init.sql
 ├── src/
@@ -70,6 +71,8 @@ goodgirls-registry/
 │   ├── index.html             # registration page
 │   ├── manage.html            # key-first manage page
 │   └── admin.html             # admin console
+├── reference/
+│   └── goodgirls-worker.js    # the original worker
 └── tests/
     └── integration.rs
 ```
@@ -133,32 +136,6 @@ sudo systemctl enable goodgirls-registry
 sudo systemctl start goodgirls-registry
 ```
 
-### systemd service
-
-```ini
-[Unit]
-Description=goodgirls.onl handle registry
-After=network.target
-
-[Service]
-Type=simple
-User=goodgirls
-Group=goodgirls
-WorkingDirectory=/opt/goodgirls-registry
-EnvironmentFile=/opt/goodgirls-registry/.env
-ExecStart=/opt/goodgirls-registry/goodgirls-registry
-Restart=on-failure
-RestartSec=5
-ProtectSystem=strict
-ProtectHome=yes
-ReadWritePaths=/opt/goodgirls-registry/data
-PrivateTmp=yes
-NoNewPrivileges=yes
-
-[Install]
-WantedBy=multi-user.target
-```
-
 ### caddy
 
 ```
@@ -179,7 +156,7 @@ WantedBy=multi-user.target
 
 ```bash
 # /etc/cron.d/goodgirls-backup
-0 4 * * * goodgirls cp /opt/goodgirls-registry/data/registry.db /opt/goodgirls-registry/backups/registry-$(date +\%Y\%m\%d).db && find /opt/goodgirls-registry/backups -name "registry-*.db" -mtime +7 -delete
+0 4 * * * goodgirls sqlite3 /opt/goodgirls-registry/data/registry.db ".backup /opt/goodgirls-registry/backups/registry-$(date +\%Y\%m\%d).db" && find /opt/goodgirls-registry/backups -name "registry-*.db" -mtime +7 -delete
 ```
 
 ## the aesthetic
