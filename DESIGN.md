@@ -175,7 +175,7 @@ Each improvement traces back to a specific finding from the adversarial review (
 
 **Before:** No validation. Any string accepted as a subdomain.
 
-**After:** Lowercase ASCII alphanumeric plus hyphens. No leading/trailing/consecutive hyphens. (Since 1.0.0 a name can also be several parts joined by dots, see 6.17; the hyphen and reserved-word rules then apply to each part and the length to the whole name.) Minimum 3 characters, maximum 49 characters (63 minus `.goodgirls.onl` = 14 characters). Reserved word list: `admin`, `root`, `administrator`, `moderator`, `support`, `abuse`, `postmaster`, `webmaster`, `localhost`, `goodgirls`. Blocked keyword list for slurs — subdomains containing any blocked substring are rejected. The blocked list is a hardcoded constant in the binary. If a term slips through, the admin can wipe the handle immediately; adding the term to the list requires a recompile.
+**After:** Lowercase ASCII alphanumeric plus hyphens. No leading/trailing/consecutive hyphens. (Since 1.1.0 a name can also be several parts joined by dots, see 6.17; the hyphen and reserved-word rules then apply to each part and the length to the whole name.) Minimum 3 characters, maximum 49 characters (63 minus `.goodgirls.onl` = 14 characters). Reserved word list: `admin`, `root`, `administrator`, `moderator`, `support`, `abuse`, `postmaster`, `webmaster`, `localhost`, `goodgirls`. Blocked keyword list for slurs — subdomains containing any blocked substring are rejected. The blocked list is a hardcoded constant in the binary. If a term slips through, the admin can wipe the handle immediately; adding the term to the list requires a recompile.
 
 ### 6.2 one handle per DID (pass 2, finding 2; refined in pass 5)
 
@@ -267,7 +267,7 @@ Each improvement traces back to a specific finding from the adversarial review (
 
 **After:** `env!("CARGO_PKG_VERSION")` as single source of truth. Injected into the admin console template.
 
-### 6.17 names with dots (added in 1.0.0)
+### 6.17 names with dots (added in 1.1.0)
 
 **Before:** One level only. `one.of.the.goodgirls.onl` could be registered in the original worker but never verified, because cloudflare's free certificate covers a single level.
 
