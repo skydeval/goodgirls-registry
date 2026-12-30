@@ -1,10 +1,10 @@
 //! Public-facing handlers: index page, register, well-known, decoy.
 
+use axum::Json;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
-use axum::Json;
 use serde::Deserialize;
 
 use crate::auth;
@@ -43,7 +43,8 @@ pub async fn register(
     }
 
     if is_admin_token(&headers, &state.admin_key_hash) {
-        let result = service::admin_register(&state.pool, &state.atproto, &subdomain, &handle).await?;
+        let result =
+            service::admin_register(&state.pool, &state.atproto, &subdomain, &handle).await?;
         Ok(success(Code::AdminRegistered, result).into_response())
     } else {
         let result = service::register(&state.pool, &state.atproto, &subdomain, &handle).await?;
@@ -55,7 +56,10 @@ pub async fn register(
 /// delivers their raw key in the header; we hash and compare against the
 /// stored hash. Same admin secret as the console login.
 fn is_admin_token(headers: &HeaderMap, admin_key_hash: &str) -> bool {
-    let raw = match headers.get("x-goodgirls-token").and_then(|h| h.to_str().ok()) {
+    let raw = match headers
+        .get("x-goodgirls-token")
+        .and_then(|h| h.to_str().ok())
+    {
         Some(s) => s,
         None => return false,
     };

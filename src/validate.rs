@@ -32,12 +32,7 @@ pub const RESERVED: &[&str] = &[
 /// inside it. Hardcoded (D1): extending the list requires a recompile and
 /// redeploy, which is the point — the admin can always wipe a slipped-through
 /// handle, but adding a term is a deliberate operator action.
-pub const BLOCKED_KEYWORDS: &[&str] = &[
-    "nigger",
-    "nigga",
-    "faggot",
-    "retard",
-];
+pub const BLOCKED_KEYWORDS: &[&str] = &["nigger", "nigga", "faggot", "retard"];
 
 pub fn subdomain(s: &str) -> ApiResult<()> {
     if s.len() < MIN_LEN {
@@ -58,7 +53,7 @@ pub fn subdomain(s: &str) -> ApiResult<()> {
         return Err(ApiError::new(Code::SubdomainHyphenRules));
     }
 
-    if RESERVED.iter().any(|r| *r == s) {
+    if RESERVED.contains(&s) {
         return Err(ApiError::new(Code::SubdomainReserved));
     }
 

@@ -7,13 +7,7 @@ use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-use goodgirls_registry::{
-    atproto,
-    auth,
-    db,
-    routes,
-    state::AppState,
-};
+use goodgirls_registry::{atproto, auth, db, routes, state::AppState};
 
 async fn app() -> (axum::Router, db::Pool) {
     let pool = db::connect("sqlite::memory:").await.unwrap();
@@ -29,7 +23,9 @@ async fn app() -> (axum::Router, db::Pool) {
 }
 
 async fn body_json(resp: axum::response::Response) -> Value {
-    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
     serde_json::from_slice(&bytes).unwrap()
 }
 
@@ -57,21 +53,27 @@ async fn index_page_served_on_apex() {
     let (app, _) = app().await;
     let resp = app.oneshot(get("/", "goodgirls.onl")).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
     assert!(bytes.starts_with(b"<!doctype html>"));
 }
 
 #[tokio::test]
 async fn well_known_returns_did_for_known_subdomain() {
     let (app, pool) = app().await;
-    db::try_register(&pool, "alice", "did:plc:a", "h_a").await.unwrap();
+    db::try_register(&pool, "alice", "did:plc:a", "h_a")
+        .await
+        .unwrap();
 
     let resp = app
         .oneshot(get("/.well-known/atproto-did", "alice.goodgirls.onl"))
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
     assert_eq!(&bytes[..], b"did:plc:a");
 }
 
@@ -98,7 +100,9 @@ async fn well_known_400_on_apex() {
 #[tokio::test]
 async fn manage_login_user_path_returns_handle() {
     let (app, pool) = app().await;
-    db::try_register(&pool, "alice", "did:plc:a", &auth::hash("user-key-1")).await.unwrap();
+    db::try_register(&pool, "alice", "did:plc:a", &auth::hash("user-key-1"))
+        .await
+        .unwrap();
 
     let resp = app
         .oneshot(post("/manage", json!({ "key": "user-key-1" })))
@@ -165,20 +169,27 @@ async fn admin_endpoints_require_session() {
 #[tokio::test]
 async fn admin_list_with_valid_session_and_csrf_succeeds() {
     let (app, pool) = app().await;
-    db::try_register(&pool, "alice", "did:plc:a", "h_a").await.unwrap();
+    db::try_register(&pool, "alice", "did:plc:a", "h_a")
+        .await
+        .unwrap();
 
     // Plant a session directly rather than going through login, so the
     // cookie/csrf values are known to the test.
     let session_id = "sess_test_abcdef";
     let csrf = "csrf_test_xyz";
-    db::create_session(&pool, session_id, csrf, 3600).await.unwrap();
+    db::create_session(&pool, session_id, csrf, 3600)
+        .await
+        .unwrap();
 
     let req = Request::builder()
         .method("POST")
         .uri("/api/admin/list")
         .header(header::HOST, "goodgirls.onl")
         .header(header::CONTENT_TYPE, "application/json")
-        .header(header::COOKIE, format!("{}={session_id}", auth::SESSION_COOKIE_NAME))
+        .header(
+            header::COOKIE,
+            format!("{}={session_id}", auth::SESSION_COOKIE_NAME),
+        )
         .header(auth::CSRF_HEADER_NAME, csrf)
         .body(Body::from(json!({"offset": 0, "limit": 10}).to_string()))
         .unwrap();
@@ -195,14 +206,19 @@ async fn admin_list_with_valid_session_and_csrf_succeeds() {
 #[tokio::test]
 async fn admin_with_wrong_csrf_is_rejected() {
     let (app, pool) = app().await;
-    db::create_session(&pool, "sess", "real-csrf", 3600).await.unwrap();
+    db::create_session(&pool, "sess", "real-csrf", 3600)
+        .await
+        .unwrap();
 
     let req = Request::builder()
         .method("POST")
         .uri("/api/admin/list")
         .header(header::HOST, "goodgirls.onl")
         .header(header::CONTENT_TYPE, "application/json")
-        .header(header::COOKIE, format!("{}=sess", auth::SESSION_COOKIE_NAME))
+        .header(
+            header::COOKIE,
+            format!("{}=sess", auth::SESSION_COOKIE_NAME),
+        )
         .header(auth::CSRF_HEADER_NAME, "wrong-csrf")
         .body(Body::from(json!({}).to_string()))
         .unwrap();
@@ -217,18 +233,26 @@ async fn admin_with_wrong_csrf_is_rejected() {
 #[tokio::test]
 async fn delete_requires_exact_confirm_string() {
     let (app, pool) = app().await;
-    db::try_register(&pool, "alice", "did:plc:a", &auth::hash("key-del")).await.unwrap();
+    db::try_register(&pool, "alice", "did:plc:a", &auth::hash("key-del"))
+        .await
+        .unwrap();
 
     let resp = app
         .clone()
-        .oneshot(post("/delete", json!({ "key": "key-del", "confirm": "delete" })))
+        .oneshot(post(
+            "/delete",
+            json!({ "key": "key-del", "confirm": "delete" }),
+        ))
         .await
         .unwrap();
     let body = body_json(resp).await;
     assert_eq!(body["code"], "confirm_required");
 
     let resp = app
-        .oneshot(post("/delete", json!({ "key": "key-del", "confirm": "DELETE" })))
+        .oneshot(post(
+            "/delete",
+            json!({ "key": "key-del", "confirm": "DELETE" }),
+        ))
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
@@ -241,9 +265,15 @@ async fn delete_requires_exact_confirm_string() {
 async fn decoy_returns_page_then_mystical_on_post() {
     let (app, _) = app().await;
 
-    let resp = app.clone().oneshot(get("/gg", "goodgirls.onl")).await.unwrap();
+    let resp = app
+        .clone()
+        .oneshot(get("/gg", "goodgirls.onl"))
+        .await
+        .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
     assert!(bytes.starts_with(b"<!doctype html>"));
 
     let resp = app
@@ -269,4 +299,22 @@ async fn bad_json_is_diagnosed() {
     let resp = app.oneshot(req).await.unwrap();
     let body = body_json(resp).await;
     assert_eq!(body["code"], "bad_json");
+}
+
+#[tokio::test]
+async fn every_response_carries_security_headers() {
+    let (app, _) = app().await;
+    for path in ["/", "/manage", "/gg", "/nope"] {
+        let resp = app
+            .clone()
+            .oneshot(get(path, "goodgirls.onl"))
+            .await
+            .unwrap();
+        let h = resp.headers();
+        assert_eq!(h["x-content-type-options"], "nosniff", "{path}");
+        assert_eq!(h["x-frame-options"], "DENY", "{path}");
+        assert_eq!(h["referrer-policy"], "same-origin", "{path}");
+        let csp = h["content-security-policy"].to_str().unwrap();
+        assert!(csp.contains("frame-ancestors 'none'"), "{path}");
+    }
 }

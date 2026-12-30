@@ -109,8 +109,14 @@ mod tests {
 
     #[test]
     fn host_subdomain_extracts_single_label() {
-        assert_eq!(host_subdomain("alice.goodgirls.onl", "goodgirls.onl"), Some("alice"));
-        assert_eq!(host_subdomain("alice.goodgirls.onl:8080", "goodgirls.onl"), Some("alice"));
+        assert_eq!(
+            host_subdomain("alice.goodgirls.onl", "goodgirls.onl"),
+            Some("alice")
+        );
+        assert_eq!(
+            host_subdomain("alice.goodgirls.onl:8080", "goodgirls.onl"),
+            Some("alice")
+        );
     }
 
     #[test]

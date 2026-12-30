@@ -7,8 +7,8 @@
 
 use serde::Serialize;
 
-use crate::auth;
 use crate::atproto;
+use crate::auth;
 use crate::db::{self, Pool};
 use crate::error::{ApiError, ApiResult, Code};
 use crate::validate;
@@ -178,8 +178,12 @@ pub async fn admin_register(
 
     match db::try_register_admin(pool, subdomain, &did, &secret_hash)
         .await
-        .map_err(|e| admin_db_detail(e, format!("try_register_admin(subdomain={subdomain:?}, did={did:?})")))?
-    {
+        .map_err(|e| {
+            admin_db_detail(
+                e,
+                format!("try_register_admin(subdomain={subdomain:?}, did={did:?})"),
+            )
+        })? {
         db::AdminRegisterOutcome::Registered => {
             tracing::info!(subdomain, did, "admin_registered");
             Ok(AdminRegisterResult {
@@ -225,8 +229,13 @@ pub async fn manage_login(
     if auth::hashes_equal(&hash, admin_key_hash) {
         let session_id = auth::generate_token();
         let csrf_token = auth::generate_token();
-        db::create_session(pool, &session_id, &csrf_token, auth::SESSION_TTL_SECS as i64)
-            .await?;
+        db::create_session(
+            pool,
+            &session_id,
+            &csrf_token,
+            auth::SESSION_TTL_SECS as i64,
+        )
+        .await?;
         tracing::info!("admin logged in");
         return Ok(ManageLogin::Admin {
             set_cookie: auth::session_cookie(&session_id),
@@ -246,11 +255,7 @@ pub async fn manage_login(
     Err(camouflage_error())
 }
 
-pub async fn rename(
-    pool: &Pool,
-    raw_key: &str,
-    new_subdomain: &str,
-) -> ApiResult<RenameResult> {
+pub async fn rename(pool: &Pool, raw_key: &str, new_subdomain: &str) -> ApiResult<RenameResult> {
     validate::subdomain(new_subdomain)?;
 
     let hash = auth::hash(raw_key);
@@ -324,7 +329,12 @@ pub async fn admin_list(pool: &Pool, offset: i64, limit: i64) -> ApiResult<ListR
     let total = db::count_handles(pool)
         .await
         .map_err(|e| admin_db_detail(e, "count_handles()"))?;
-    Ok(ListResult { entries, offset, limit, total })
+    Ok(ListResult {
+        entries,
+        offset,
+        limit,
+        total,
+    })
 }
 
 pub async fn admin_wipe(pool: &Pool, did: &str) -> ApiResult<WipeResult> {
@@ -397,10 +407,17 @@ mod tests {
         // Seed a user.
         let key = "user-key-12345";
         let hash = auth::hash(key);
-        db::try_register(&pool, "alice", "did:plc:a", &hash).await.unwrap();
+        db::try_register(&pool, "alice", "did:plc:a", &hash)
+            .await
+            .unwrap();
 
         let result = manage_login(&pool, &admin_hash(), key).await.unwrap();
-        let ManageLogin::User { did, subdomain, handle } = result else {
+        let ManageLogin::User {
+            did,
+            subdomain,
+            handle,
+        } = result
+        else {
             panic!("expected User variant");
         };
         assert_eq!(did, "did:plc:a");
@@ -413,7 +430,9 @@ mod tests {
         let pool = fresh().await;
         let admin_h = admin_hash();
 
-        let result = manage_login(&pool, &admin_h, "super-secret-admin-key").await.unwrap();
+        let result = manage_login(&pool, &admin_h, "super-secret-admin-key")
+            .await
+            .unwrap();
         let ManageLogin::Admin { set_cookie } = result else {
             panic!("expected Admin variant");
         };
@@ -430,7 +449,9 @@ mod tests {
     #[tokio::test]
     async fn manage_login_invalid_key_camouflages() {
         let pool = fresh().await;
-        let err = manage_login(&pool, &admin_hash(), "totally wrong").await.unwrap_err();
+        let err = manage_login(&pool, &admin_hash(), "totally wrong")
+            .await
+            .unwrap_err();
         assert_eq!(err.code, Code::WrongKey);
         // Message comes from the camouflage pool.
         assert!(CAMOUFLAGE_MESSAGES.contains(&err.message.as_ref()));
@@ -456,7 +477,9 @@ mod tests {
     async fn rename_validates_then_renames() {
         let pool = fresh().await;
         let key = "rename-key";
-        db::try_register(&pool, "alice", "did:plc:a", &auth::hash(key)).await.unwrap();
+        db::try_register(&pool, "alice", "did:plc:a", &auth::hash(key))
+            .await
+            .unwrap();
 
         let r = rename(&pool, key, "alicia").await.unwrap();
         assert_eq!(r.old_handle, "alice.goodgirls.onl");
@@ -479,7 +502,9 @@ mod tests {
     async fn delete_requires_exact_confirm() {
         let pool = fresh().await;
         let key = "del-key";
-        db::try_register(&pool, "alice", "did:plc:a", &auth::hash(key)).await.unwrap();
+        db::try_register(&pool, "alice", "did:plc:a", &auth::hash(key))
+            .await
+            .unwrap();
 
         assert_eq!(
             delete(&pool, key, "delete").await.unwrap_err().code,
@@ -499,13 +524,16 @@ mod tests {
     async fn delete_after_deletion_can_register_fresh() {
         let pool = fresh().await;
         let key = "key-1";
-        db::try_register(&pool, "alice", "did:plc:a", &auth::hash(key)).await.unwrap();
+        db::try_register(&pool, "alice", "did:plc:a", &auth::hash(key))
+            .await
+            .unwrap();
         delete(&pool, key, "DELETE").await.unwrap();
 
         // DID can register again with a fresh key
         let new_key = "key-2";
-        let outcome =
-            db::try_register(&pool, "alice", "did:plc:a", &auth::hash(new_key)).await.unwrap();
+        let outcome = db::try_register(&pool, "alice", "did:plc:a", &auth::hash(new_key))
+            .await
+            .unwrap();
         assert_eq!(outcome, db::RegisterOutcome::Registered);
     }
 
@@ -534,7 +562,9 @@ mod tests {
     async fn admin_register_subdomain_taken_reveals_owner_in_detail() {
         let pool = fresh().await;
         // occupy "alice" under did:plc:a via normal registration
-        db::try_register(&pool, "alice", "did:plc:a", "h_a").await.unwrap();
+        db::try_register(&pool, "alice", "did:plc:a", "h_a")
+            .await
+            .unwrap();
 
         // admin_register will fail at the db layer (SubdomainTaken) and then
         // service enriches the error with who currently holds the name.
@@ -542,8 +572,9 @@ mod tests {
         // happen first — we call try_register_admin directly below to avoid
         // the network. But the contract we care about is the service-level
         // error shape, so build the ApiError the way the service would.
-        let outcome =
-            db::try_register_admin(&pool, "alice", "did:plc:b", "h_b").await.unwrap();
+        let outcome = db::try_register_admin(&pool, "alice", "did:plc:b", "h_b")
+            .await
+            .unwrap();
         assert_eq!(outcome, db::AdminRegisterOutcome::SubdomainTaken);
 
         // Simulate the service-layer detail attachment using the same query.
@@ -560,16 +591,29 @@ mod tests {
         let err = admin_list(&pool, 42, 7).await.unwrap_err();
         assert_eq!(err.code, Code::InternalError);
         let detail = err.detail.as_deref().unwrap();
-        assert!(detail.contains("list_handles"), "detail missing op: {detail}");
-        assert!(detail.contains("offset=42"), "detail missing offset: {detail}");
+        assert!(
+            detail.contains("list_handles"),
+            "detail missing op: {detail}"
+        );
+        assert!(
+            detail.contains("offset=42"),
+            "detail missing offset: {detail}"
+        );
         assert!(detail.contains("limit=7"), "detail missing limit: {detail}");
     }
 
     #[tokio::test]
     async fn admin_list_paginates_with_total() {
         let pool = fresh().await;
-        for (sub, did) in [("alice", "d1"), ("bob", "d2"), ("charlie", "d3"), ("dee", "d4")] {
-            db::try_register(&pool, sub, did, &format!("h_{did}")).await.unwrap();
+        for (sub, did) in [
+            ("alice", "d1"),
+            ("bob", "d2"),
+            ("charlie", "d3"),
+            ("dee", "d4"),
+        ] {
+            db::try_register(&pool, sub, did, &format!("h_{did}"))
+                .await
+                .unwrap();
         }
 
         let page = admin_list(&pool, 1, 2).await.unwrap();
@@ -577,7 +621,10 @@ mod tests {
         assert_eq!(page.offset, 1);
         assert_eq!(page.limit, 2);
         assert_eq!(
-            page.entries.iter().map(|e| e.subdomain.as_str()).collect::<Vec<_>>(),
+            page.entries
+                .iter()
+                .map(|e| e.subdomain.as_str())
+                .collect::<Vec<_>>(),
             ["bob", "charlie"]
         );
         assert_eq!(page.entries[0].handle, "bob.goodgirls.onl");
@@ -586,8 +633,12 @@ mod tests {
     #[tokio::test]
     async fn admin_export_round_trips_handles_and_secrets() {
         let pool = fresh().await;
-        db::try_register(&pool, "alice", "did:plc:a", "h_a").await.unwrap();
-        db::try_register(&pool, "bob", "did:plc:b", "h_b").await.unwrap();
+        db::try_register(&pool, "alice", "did:plc:a", "h_a")
+            .await
+            .unwrap();
+        db::try_register(&pool, "bob", "did:plc:b", "h_b")
+            .await
+            .unwrap();
 
         let dump = admin_export(&pool).await.unwrap();
         assert_eq!(dump.handles.len(), 2);

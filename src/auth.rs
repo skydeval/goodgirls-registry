@@ -96,9 +96,7 @@ pub fn session_cookie(session_id: &str) -> String {
 
 /// Build the `Set-Cookie` value that expires the session immediately.
 pub fn clear_session_cookie() -> String {
-    format!(
-        "{SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Secure; Max-Age=0"
-    )
+    format!("{SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Secure; Max-Age=0")
 }
 
 fn encode_hex(bytes: &[u8]) -> String {
@@ -183,7 +181,10 @@ mod tests {
     fn generated_token_is_64_hex_chars() {
         let t = generate_token();
         assert_eq!(t.len(), 64);
-        assert!(t.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+        assert!(
+            t.bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        );
     }
 
     #[test]

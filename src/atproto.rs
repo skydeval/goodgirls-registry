@@ -17,8 +17,7 @@ use serde::Deserialize;
 
 use crate::error::{ApiError, ApiResult, Code};
 
-const RESOLVE_URL: &str =
-    "https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle";
+const RESOLVE_URL: &str = "https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle";
 const TIMEOUT: Duration = Duration::from_secs(5);
 const USER_AGENT: &str = concat!("goodgirls-registry/", env!("CARGO_PKG_VERSION"));
 

@@ -9,10 +9,8 @@
 use std::str::FromStr;
 use std::time::Duration;
 
-use sqlx::sqlite::{
-    SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous,
-};
 use sqlx::SqlitePool;
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 
 pub type Pool = SqlitePool;
 
@@ -42,21 +40,22 @@ pub async fn migrate(pool: &Pool) -> Result<(), sqlx::migrate::MigrateError> {
 
 // --- handles -----------------------------------------------------------------
 
-pub async fn find_did_by_subdomain(pool: &Pool, subdomain: &str) -> Result<Option<String>, sqlx::Error> {
-    let row: Option<(String,)> =
-        sqlx::query_as("SELECT did FROM handles WHERE subdomain = ?1")
-            .bind(subdomain)
-            .fetch_optional(pool)
-            .await?;
+pub async fn find_did_by_subdomain(
+    pool: &Pool,
+    subdomain: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    let row: Option<(String,)> = sqlx::query_as("SELECT did FROM handles WHERE subdomain = ?1")
+        .bind(subdomain)
+        .fetch_optional(pool)
+        .await?;
     Ok(row.map(|(did,)| did))
 }
 
 pub async fn find_subdomain_by_did(pool: &Pool, did: &str) -> Result<Option<String>, sqlx::Error> {
-    let row: Option<(String,)> =
-        sqlx::query_as("SELECT subdomain FROM handles WHERE did = ?1")
-            .bind(did)
-            .fetch_optional(pool)
-            .await?;
+    let row: Option<(String,)> = sqlx::query_as("SELECT subdomain FROM handles WHERE did = ?1")
+        .bind(did)
+        .fetch_optional(pool)
+        .await?;
     Ok(row.map(|(sub,)| sub))
 }
 
@@ -74,7 +73,11 @@ pub struct HandleRow {
     pub created_at: String,
 }
 
-pub async fn list_handles(pool: &Pool, offset: i64, limit: i64) -> Result<Vec<HandleRow>, sqlx::Error> {
+pub async fn list_handles(
+    pool: &Pool,
+    offset: i64,
+    limit: i64,
+) -> Result<Vec<HandleRow>, sqlx::Error> {
     let rows: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT subdomain, did, created_at FROM handles ORDER BY subdomain LIMIT ?1 OFFSET ?2",
     )
@@ -85,7 +88,11 @@ pub async fn list_handles(pool: &Pool, offset: i64, limit: i64) -> Result<Vec<Ha
 
     Ok(rows
         .into_iter()
-        .map(|(subdomain, did, created_at)| HandleRow { subdomain, did, created_at })
+        .map(|(subdomain, did, created_at)| HandleRow {
+            subdomain,
+            did,
+            created_at,
+        })
         .collect())
 }
 
@@ -95,11 +102,10 @@ pub async fn find_did_by_secret_hash(
     pool: &Pool,
     secret_hash: &str,
 ) -> Result<Option<String>, sqlx::Error> {
-    let row: Option<(String,)> =
-        sqlx::query_as("SELECT did FROM secrets WHERE secret_hash = ?1")
-            .bind(secret_hash)
-            .fetch_optional(pool)
-            .await?;
+    let row: Option<(String,)> = sqlx::query_as("SELECT did FROM secrets WHERE secret_hash = ?1")
+        .bind(secret_hash)
+        .fetch_optional(pool)
+        .await?;
     Ok(row.map(|(did,)| did))
 }
 
@@ -111,15 +117,18 @@ pub struct SecretRow {
 }
 
 pub async fn list_secrets(pool: &Pool) -> Result<Vec<SecretRow>, sqlx::Error> {
-    let rows: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT did, secret_hash, created_at FROM secrets ORDER BY did",
-    )
-    .fetch_all(pool)
-    .await?;
+    let rows: Vec<(String, String, String)> =
+        sqlx::query_as("SELECT did, secret_hash, created_at FROM secrets ORDER BY did")
+            .fetch_all(pool)
+            .await?;
 
     Ok(rows
         .into_iter()
-        .map(|(did, secret_hash, created_at)| SecretRow { did, secret_hash, created_at })
+        .map(|(did, secret_hash, created_at)| SecretRow {
+            did,
+            secret_hash,
+            created_at,
+        })
         .collect())
 }
 
@@ -216,10 +225,10 @@ pub async fn try_register_admin(
                 .bind(subdomain)
                 .fetch_optional(&mut *conn)
                 .await?;
-        if let Some((other,)) = owner {
-            if other != did {
-                return Ok(AdminRegisterOutcome::SubdomainTaken);
-            }
+        if let Some((other,)) = owner
+            && other != did
+        {
+            return Ok(AdminRegisterOutcome::SubdomainTaken);
         }
 
         sqlx::query("DELETE FROM handles WHERE did = ?1")
@@ -301,7 +310,9 @@ pub async fn try_rename(
             .execute(&mut *conn)
             .await?;
 
-        Ok(RenameOutcome::Renamed { old_subdomain: current_sub })
+        Ok(RenameOutcome::Renamed {
+            old_subdomain: current_sub,
+        })
     }
     .await;
 
@@ -333,7 +344,10 @@ pub async fn wipe_did(pool: &Pool, did: &str) -> Result<WipeResult, sqlx::Error>
             .rows_affected()
             > 0;
 
-        Ok(WipeResult { handles_removed, secret_removed })
+        Ok(WipeResult {
+            handles_removed,
+            secret_removed,
+        })
     }
     .await;
 
@@ -360,7 +374,9 @@ pub async fn create_session(
     sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
 
     let result: Result<(), sqlx::Error> = async {
-        sqlx::query("DELETE FROM sessions").execute(&mut *conn).await?;
+        sqlx::query("DELETE FROM sessions")
+            .execute(&mut *conn)
+            .await?;
         sqlx::query(
             "INSERT INTO sessions (session_id, csrf_token, expires_at) \
              VALUES (?1, ?2, datetime('now', ?3))",
@@ -438,15 +454,23 @@ mod tests {
     #[tokio::test]
     async fn register_happy_path() {
         let pool = fresh().await;
-        let out = try_register(&pool, "alice", "did:plc:a", "hash_a").await.unwrap();
+        let out = try_register(&pool, "alice", "did:plc:a", "hash_a")
+            .await
+            .unwrap();
         assert_eq!(out, RegisterOutcome::Registered);
 
         assert_eq!(
-            find_did_by_subdomain(&pool, "alice").await.unwrap().as_deref(),
+            find_did_by_subdomain(&pool, "alice")
+                .await
+                .unwrap()
+                .as_deref(),
             Some("did:plc:a")
         );
         assert_eq!(
-            find_did_by_secret_hash(&pool, "hash_a").await.unwrap().as_deref(),
+            find_did_by_secret_hash(&pool, "hash_a")
+                .await
+                .unwrap()
+                .as_deref(),
             Some("did:plc:a")
         );
         assert_eq!(count_handles(&pool).await.unwrap(), 1);
@@ -455,18 +479,31 @@ mod tests {
     #[tokio::test]
     async fn register_refuses_taken_subdomain() {
         let pool = fresh().await;
-        try_register(&pool, "alice", "did:plc:a", "h_a").await.unwrap();
-        let out = try_register(&pool, "alice", "did:plc:b", "h_b").await.unwrap();
+        try_register(&pool, "alice", "did:plc:a", "h_a")
+            .await
+            .unwrap();
+        let out = try_register(&pool, "alice", "did:plc:b", "h_b")
+            .await
+            .unwrap();
         assert_eq!(out, RegisterOutcome::SubdomainTaken);
         // Did B should not have leaked a secret either.
-        assert!(find_did_by_secret_hash(&pool, "h_b").await.unwrap().is_none());
+        assert!(
+            find_did_by_secret_hash(&pool, "h_b")
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
     async fn register_refuses_did_with_existing_handle() {
         let pool = fresh().await;
-        try_register(&pool, "alice", "did:plc:a", "h_a").await.unwrap();
-        let out = try_register(&pool, "bob", "did:plc:a", "h_a2").await.unwrap();
+        try_register(&pool, "alice", "did:plc:a", "h_a")
+            .await
+            .unwrap();
+        let out = try_register(&pool, "bob", "did:plc:a", "h_a2")
+            .await
+            .unwrap();
         assert_eq!(out, RegisterOutcome::DidHasHandle);
     }
 
@@ -481,43 +518,72 @@ mod tests {
             .await
             .unwrap();
 
-        let out = try_register(&pool, "alice", "did:plc:a", "h_other").await.unwrap();
+        let out = try_register(&pool, "alice", "did:plc:a", "h_other")
+            .await
+            .unwrap();
         assert_eq!(out, RegisterOutcome::DidHasSecret);
     }
 
     #[tokio::test]
     async fn admin_register_wipes_and_replaces() {
         let pool = fresh().await;
-        try_register(&pool, "alice", "did:plc:a", "h_a").await.unwrap();
+        try_register(&pool, "alice", "did:plc:a", "h_a")
+            .await
+            .unwrap();
 
-        let out = try_register_admin(&pool, "alice2", "did:plc:a", "h_new").await.unwrap();
+        let out = try_register_admin(&pool, "alice2", "did:plc:a", "h_new")
+            .await
+            .unwrap();
         assert_eq!(out, AdminRegisterOutcome::Registered);
 
         // Old handle gone, new one present.
-        assert!(find_did_by_subdomain(&pool, "alice").await.unwrap().is_none());
+        assert!(
+            find_did_by_subdomain(&pool, "alice")
+                .await
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(
-            find_did_by_subdomain(&pool, "alice2").await.unwrap().as_deref(),
+            find_did_by_subdomain(&pool, "alice2")
+                .await
+                .unwrap()
+                .as_deref(),
             Some("did:plc:a")
         );
         // Secret replaced.
         assert_eq!(
-            find_did_by_secret_hash(&pool, "h_new").await.unwrap().as_deref(),
+            find_did_by_secret_hash(&pool, "h_new")
+                .await
+                .unwrap()
+                .as_deref(),
             Some("did:plc:a")
         );
-        assert!(find_did_by_secret_hash(&pool, "h_a").await.unwrap().is_none());
+        assert!(
+            find_did_by_secret_hash(&pool, "h_a")
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
     async fn admin_register_refuses_subdomain_owned_by_other_did() {
         let pool = fresh().await;
-        try_register(&pool, "alice", "did:plc:a", "h_a").await.unwrap();
+        try_register(&pool, "alice", "did:plc:a", "h_a")
+            .await
+            .unwrap();
 
-        let out = try_register_admin(&pool, "alice", "did:plc:b", "h_b").await.unwrap();
+        let out = try_register_admin(&pool, "alice", "did:plc:b", "h_b")
+            .await
+            .unwrap();
         assert_eq!(out, AdminRegisterOutcome::SubdomainTaken);
 
         // DID A's rows are untouched.
         assert_eq!(
-            find_did_by_subdomain(&pool, "alice").await.unwrap().as_deref(),
+            find_did_by_subdomain(&pool, "alice")
+                .await
+                .unwrap()
+                .as_deref(),
             Some("did:plc:a")
         );
     }
@@ -525,14 +591,29 @@ mod tests {
     #[tokio::test]
     async fn rename_replaces_atomically() {
         let pool = fresh().await;
-        try_register(&pool, "alice", "did:plc:a", "h_a").await.unwrap();
+        try_register(&pool, "alice", "did:plc:a", "h_a")
+            .await
+            .unwrap();
 
         let out = try_rename(&pool, "did:plc:a", "alicia").await.unwrap();
-        assert_eq!(out, RenameOutcome::Renamed { old_subdomain: "alice".into() });
-
-        assert!(find_did_by_subdomain(&pool, "alice").await.unwrap().is_none());
         assert_eq!(
-            find_did_by_subdomain(&pool, "alicia").await.unwrap().as_deref(),
+            out,
+            RenameOutcome::Renamed {
+                old_subdomain: "alice".into()
+            }
+        );
+
+        assert!(
+            find_did_by_subdomain(&pool, "alice")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            find_did_by_subdomain(&pool, "alicia")
+                .await
+                .unwrap()
+                .as_deref(),
             Some("did:plc:a")
         );
         assert_eq!(count_handles(&pool).await.unwrap(), 1);
@@ -541,7 +622,9 @@ mod tests {
     #[tokio::test]
     async fn rename_to_same_name_is_noop() {
         let pool = fresh().await;
-        try_register(&pool, "alice", "did:plc:a", "h_a").await.unwrap();
+        try_register(&pool, "alice", "did:plc:a", "h_a")
+            .await
+            .unwrap();
         let out = try_rename(&pool, "did:plc:a", "alice").await.unwrap();
         assert_eq!(out, RenameOutcome::NoChange);
     }
@@ -549,18 +632,28 @@ mod tests {
     #[tokio::test]
     async fn rename_refuses_taken_subdomain() {
         let pool = fresh().await;
-        try_register(&pool, "alice", "did:plc:a", "h_a").await.unwrap();
-        try_register(&pool, "bob", "did:plc:b", "h_b").await.unwrap();
+        try_register(&pool, "alice", "did:plc:a", "h_a")
+            .await
+            .unwrap();
+        try_register(&pool, "bob", "did:plc:b", "h_b")
+            .await
+            .unwrap();
 
         let out = try_rename(&pool, "did:plc:a", "bob").await.unwrap();
         assert_eq!(out, RenameOutcome::SubdomainTaken);
         // Both originals intact.
         assert_eq!(
-            find_did_by_subdomain(&pool, "alice").await.unwrap().as_deref(),
+            find_did_by_subdomain(&pool, "alice")
+                .await
+                .unwrap()
+                .as_deref(),
             Some("did:plc:a")
         );
         assert_eq!(
-            find_did_by_subdomain(&pool, "bob").await.unwrap().as_deref(),
+            find_did_by_subdomain(&pool, "bob")
+                .await
+                .unwrap()
+                .as_deref(),
             Some("did:plc:b")
         );
     }
@@ -575,16 +668,36 @@ mod tests {
     #[tokio::test]
     async fn wipe_removes_everything_and_reports() {
         let pool = fresh().await;
-        try_register(&pool, "alice", "did:plc:a", "h_a").await.unwrap();
+        try_register(&pool, "alice", "did:plc:a", "h_a")
+            .await
+            .unwrap();
 
         let res = wipe_did(&pool, "did:plc:a").await.unwrap();
-        assert_eq!(res, WipeResult { handles_removed: 1, secret_removed: true });
+        assert_eq!(
+            res,
+            WipeResult {
+                handles_removed: 1,
+                secret_removed: true
+            }
+        );
 
-        assert!(find_did_by_subdomain(&pool, "alice").await.unwrap().is_none());
-        assert!(find_did_by_secret_hash(&pool, "h_a").await.unwrap().is_none());
+        assert!(
+            find_did_by_subdomain(&pool, "alice")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            find_did_by_secret_hash(&pool, "h_a")
+                .await
+                .unwrap()
+                .is_none()
+        );
 
         // After wipe, DID can register fresh.
-        let out = try_register(&pool, "alice2", "did:plc:a", "h_a2").await.unwrap();
+        let out = try_register(&pool, "alice2", "did:plc:a", "h_a2")
+            .await
+            .unwrap();
         assert_eq!(out, RegisterOutcome::Registered);
     }
 
@@ -592,13 +705,21 @@ mod tests {
     async fn wipe_on_unknown_did_reports_zero() {
         let pool = fresh().await;
         let res = wipe_did(&pool, "did:plc:ghost").await.unwrap();
-        assert_eq!(res, WipeResult { handles_removed: 0, secret_removed: false });
+        assert_eq!(
+            res,
+            WipeResult {
+                handles_removed: 0,
+                secret_removed: false
+            }
+        );
     }
 
     #[tokio::test]
     async fn session_create_and_lookup() {
         let pool = fresh().await;
-        create_session(&pool, "sess_a", "csrf_a", 3600).await.unwrap();
+        create_session(&pool, "sess_a", "csrf_a", 3600)
+            .await
+            .unwrap();
 
         let row = find_active_session(&pool, "sess_a").await.unwrap().unwrap();
         assert_eq!(row.csrf_token, "csrf_a");
@@ -607,8 +728,12 @@ mod tests {
     #[tokio::test]
     async fn session_replaces_previous_on_new_login() {
         let pool = fresh().await;
-        create_session(&pool, "old", "csrf_old", 3600).await.unwrap();
-        create_session(&pool, "new", "csrf_new", 3600).await.unwrap();
+        create_session(&pool, "old", "csrf_old", 3600)
+            .await
+            .unwrap();
+        create_session(&pool, "new", "csrf_new", 3600)
+            .await
+            .unwrap();
 
         assert!(find_active_session(&pool, "old").await.unwrap().is_none());
         assert!(find_active_session(&pool, "new").await.unwrap().is_some());
@@ -629,13 +754,27 @@ mod tests {
     async fn list_handles_is_ordered_and_paginated() {
         let pool = fresh().await;
         for (sub, did) in [("charlie", "d3"), ("alice", "d1"), ("bob", "d2")] {
-            try_register(&pool, sub, did, &format!("h_{did}")).await.unwrap();
+            try_register(&pool, sub, did, &format!("h_{did}"))
+                .await
+                .unwrap();
         }
 
         let page1 = list_handles(&pool, 0, 2).await.unwrap();
-        assert_eq!(page1.iter().map(|r| r.subdomain.as_str()).collect::<Vec<_>>(), ["alice", "bob"]);
+        assert_eq!(
+            page1
+                .iter()
+                .map(|r| r.subdomain.as_str())
+                .collect::<Vec<_>>(),
+            ["alice", "bob"]
+        );
 
         let page2 = list_handles(&pool, 2, 2).await.unwrap();
-        assert_eq!(page2.iter().map(|r| r.subdomain.as_str()).collect::<Vec<_>>(), ["charlie"]);
+        assert_eq!(
+            page2
+                .iter()
+                .map(|r| r.subdomain.as_str())
+                .collect::<Vec<_>>(),
+            ["charlie"]
+        );
     }
 }

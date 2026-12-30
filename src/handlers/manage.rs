@@ -4,11 +4,11 @@
 //! destinations (user session, admin session, mystical camouflage). Admin
 //! endpoints under /api/admin/* sit behind session + CSRF (D8).
 
+use axum::Json;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
-use axum::Json;
 use serde::Deserialize;
 
 use crate::auth;
@@ -77,20 +77,16 @@ pub async fn manage_post(
     match req.action.as_deref() {
         None | Some("") | Some("login") => login(&state, &headers, key).await,
         Some("rename") => {
-            let new_sub = req
-                .subdomain
-                .as_deref()
-                .unwrap_or("")
-                .trim()
-                .to_lowercase();
+            let new_sub = req.subdomain.as_deref().unwrap_or("").trim().to_lowercase();
             if new_sub.is_empty() {
                 return Err(ApiError::new(Code::MissingFields));
             }
             let result = service::rename(&state.pool, key, &new_sub).await?;
             Ok(success(Code::Renamed, result).into_response())
         }
-        Some(other) => Err(ApiError::new(Code::MissingFields)
-            .with_message(format!("unknown action: {other}"))),
+        Some(other) => {
+            Err(ApiError::new(Code::MissingFields).with_message(format!("unknown action: {other}")))
+        }
     }
 }
 
@@ -98,7 +94,11 @@ async fn login(state: &AppState, _headers: &HeaderMap, key: &str) -> ApiResult<R
     let login = service::manage_login(&state.pool, &state.admin_key_hash, key).await?;
 
     match login {
-        ManageLogin::User { did, subdomain, handle } => {
+        ManageLogin::User {
+            did,
+            subdomain,
+            handle,
+        } => {
             let body = serde_json::json!({
                 "ok": true,
                 "code": "logged_in",
@@ -136,10 +136,7 @@ struct DeletePost {
     confirm: String,
 }
 
-pub async fn delete_post(
-    State(state): State<AppState>,
-    body: Bytes,
-) -> ApiResult<Response> {
+pub async fn delete_post(State(state): State<AppState>, body: Bytes) -> ApiResult<Response> {
     let req: DeletePost = parse_json(&body)?;
     let key = req.key.trim();
     let confirm = req.confirm.trim();

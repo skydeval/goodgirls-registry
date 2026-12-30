@@ -130,10 +130,9 @@ impl Code {
             | Code::SubdomainBlocked
             | Code::HandleResolveFailed => StatusCode::BAD_REQUEST,
 
-            Code::WrongKey
-            | Code::Unauthorized
-            | Code::CsrfInvalid
-            | Code::SessionInvalid => StatusCode::UNAUTHORIZED,
+            Code::WrongKey | Code::Unauthorized | Code::CsrfInvalid | Code::SessionInvalid => {
+                StatusCode::UNAUTHORIZED
+            }
 
             Code::DidHasHandle | Code::DidHasSecret => StatusCode::FORBIDDEN,
 

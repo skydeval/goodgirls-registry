@@ -28,7 +28,7 @@ the original worker had real bugs and architectural gaps. the port fixes them:
 - **race conditions on registration** — workers KV has no transactions. the port uses sqlite with `BEGIN IMMEDIATE` transactions.
 - **zero input validation** — the worker accepted any string as a subdomain. the port validates length (3–49 chars), character set, reserved words, and blocked keywords.
 - **no logging** — the worker had none. the port logs every action with structured fields via `tracing`.
-- **no tests** — the worker had zero. the port has 70 (57 unit + 13 integration).
+- **no tests** — the worker had zero. the port has 71 (57 unit + 14 integration).
 
 the full list of 22 design decisions and their rationale is in [DESIGN.md](DESIGN.md).
 
