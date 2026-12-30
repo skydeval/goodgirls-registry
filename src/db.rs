@@ -151,8 +151,7 @@ pub async fn try_register(
     did: &str,
     secret_hash: &str,
 ) -> Result<RegisterOutcome, sqlx::Error> {
-    let mut conn = pool.acquire().await?;
-    sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
+    let mut conn = pool.begin_with("BEGIN IMMEDIATE").await?;
 
     let result: Result<RegisterOutcome, sqlx::Error> = async {
         if sqlx::query("SELECT 1 FROM handles WHERE subdomain = ?1")
@@ -195,7 +194,7 @@ pub async fn try_register(
     }
     .await;
 
-    finish_tx(&mut conn, result).await
+    finish_tx(conn, result).await
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -216,8 +215,7 @@ pub async fn try_register_admin(
     did: &str,
     secret_hash: &str,
 ) -> Result<AdminRegisterOutcome, sqlx::Error> {
-    let mut conn = pool.acquire().await?;
-    sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
+    let mut conn = pool.begin_with("BEGIN IMMEDIATE").await?;
 
     let result: Result<AdminRegisterOutcome, sqlx::Error> = async {
         let owner: Option<(String,)> =
@@ -255,7 +253,7 @@ pub async fn try_register_admin(
     }
     .await;
 
-    finish_tx(&mut conn, result).await
+    finish_tx(conn, result).await
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -274,8 +272,7 @@ pub async fn try_rename(
     did: &str,
     new_subdomain: &str,
 ) -> Result<RenameOutcome, sqlx::Error> {
-    let mut conn = pool.acquire().await?;
-    sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
+    let mut conn = pool.begin_with("BEGIN IMMEDIATE").await?;
 
     let result: Result<RenameOutcome, sqlx::Error> = async {
         let current: Option<(String,)> =
@@ -316,7 +313,7 @@ pub async fn try_rename(
     }
     .await;
 
-    finish_tx(&mut conn, result).await
+    finish_tx(conn, result).await
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -328,8 +325,7 @@ pub struct WipeResult {
 /// Remove every row for a DID: all handles, plus the secret. Returns zeros
 /// when the DID had nothing — caller decides whether that's an error.
 pub async fn wipe_did(pool: &Pool, did: &str) -> Result<WipeResult, sqlx::Error> {
-    let mut conn = pool.acquire().await?;
-    sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
+    let mut conn = pool.begin_with("BEGIN IMMEDIATE").await?;
 
     let result: Result<WipeResult, sqlx::Error> = async {
         let handles_removed = sqlx::query("DELETE FROM handles WHERE did = ?1")
@@ -351,7 +347,7 @@ pub async fn wipe_did(pool: &Pool, did: &str) -> Result<WipeResult, sqlx::Error>
     }
     .await;
 
-    finish_tx(&mut conn, result).await
+    finish_tx(conn, result).await
 }
 
 // --- sessions ----------------------------------------------------------------
@@ -370,8 +366,7 @@ pub async fn create_session(
     csrf_token: &str,
     ttl_secs: i64,
 ) -> Result<(), sqlx::Error> {
-    let mut conn = pool.acquire().await?;
-    sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
+    let mut conn = pool.begin_with("BEGIN IMMEDIATE").await?;
 
     let result: Result<(), sqlx::Error> = async {
         sqlx::query("DELETE FROM sessions")
@@ -390,7 +385,7 @@ pub async fn create_session(
     }
     .await;
 
-    finish_tx(&mut conn, result).await
+    finish_tx(conn, result).await
 }
 
 pub async fn find_active_session(
@@ -425,17 +420,18 @@ pub async fn delete_expired_sessions(pool: &Pool) -> Result<u64, sqlx::Error> {
 
 /// Commit on `Ok`, rollback on `Err`, always returning the original result.
 /// Commit failure promotes to the returned error (the write didn't land).
+/// If the request is dropped before this runs, the transaction rolls back.
 async fn finish_tx<T>(
-    conn: &mut sqlx::SqliteConnection,
+    tx: sqlx::Transaction<'_, sqlx::Sqlite>,
     result: Result<T, sqlx::Error>,
 ) -> Result<T, sqlx::Error> {
     match result {
         Ok(value) => {
-            sqlx::query("COMMIT").execute(&mut *conn).await?;
+            tx.commit().await?;
             Ok(value)
         }
         Err(e) => {
-            let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
+            let _ = tx.rollback().await;
             Err(e)
         }
     }
@@ -776,5 +772,52 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["charlie"]
         );
+    }
+
+    /// A visitor can disconnect at any point, which drops the save part-way.
+    /// The connection goes back to the pool and must still save properly.
+    #[tokio::test]
+    async fn cancelled_save_does_not_spoil_the_connection() {
+        let path = std::env::temp_dir().join(format!("gg-cancel-{}.db", std::process::id()));
+        let options = SqliteConnectOptions::new()
+            .filename(&path)
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Wal)
+            .busy_timeout(Duration::from_millis(500));
+        let one = SqlitePoolOptions::new().max_connections(1);
+        let pool = one.clone().connect_with(options.clone()).await.unwrap();
+        migrate(&pool).await.unwrap();
+        let other = one.connect_with(options).await.unwrap();
+
+        for polls in 1..16 {
+            for settle in [false, true] {
+                let tag = format!("{polls}{settle}");
+                let mut save = Box::pin(try_register(&pool, &tag, &tag, &tag));
+                for _ in 0..polls {
+                    if std::future::poll_fn(|cx| std::task::Poll::Ready(save.as_mut().poll(cx)))
+                        .await
+                        .is_ready()
+                    {
+                        break;
+                    }
+                    if settle {
+                        tokio::time::sleep(Duration::from_millis(2)).await;
+                    }
+                }
+                drop(save);
+
+                let next = format!("next{tag}");
+                let saved = try_register(&pool, &next, &next, &next).await;
+                assert!(
+                    matches!(saved, Ok(RegisterOutcome::Registered)),
+                    "after {tag}: {saved:?}"
+                );
+                let seen = find_did_by_subdomain(&other, &next).await.unwrap();
+                assert_eq!(seen.as_deref(), Some(next.as_str()), "after {tag}");
+            }
+        }
+        pool.close().await;
+        other.close().await;
+        let _ = std::fs::remove_file(&path);
     }
 }
